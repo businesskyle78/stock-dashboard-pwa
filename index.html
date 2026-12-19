@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      document.querySelector('meta[name="color-scheme"]').content = localStorage.getItem("color-scheme") ?? "light dark";
+      const cm = localStorage.getItem("stock-color-mode");
+      if (cm === "kr") document.documentElement.dataset.colorMode = "kr";
+    } catch {}
+  </script>
+  <meta name="theme-color" content="#0a0e17" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f4f6fa" media="(prefers-color-scheme: light)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="주식 대시보드">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icon.svg">
+  <title>내 주식 포트폴리오 대시보드</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <!-- Encrypted PWA Lock Screen -->
+  <section class="lock-screen" id="lockScreen" hidden aria-labelledby="lockTitle">
+    <form class="lock-card" id="unlockForm">
+      <div style="display:flex;align-items:center;gap:0.75rem;">
+        <img src="./icon.svg" alt="" class="brand-logo" aria-hidden="true">
+        <div>
+          <div class="card-eyebrow">AES-256-GCM ENCRYPTED PWA</div>
+          <h1 id="lockTitle" style="font-size:1.15rem;font-weight:800;">포트폴리오 잠금 해제</h1>
+        </div>
+      </div>
+      <p style="font-size:0.82rem;color:var(--text-secondary);">
+        개인 자산 보호를 위해 클라이언트 암호화가 적용되어 있습니다. 비밀번호를 입력하면 내 기기에서만 복호화됩니다.
+      </p>
+      <div class="field">
+        <label for="unlockPassInput">잠금 해제 비밀번호</label>
+        <input type="password" id="unlockPassInput" autocomplete="current-password" placeholder="비밀번호 입력" required>
+      </div>
+      <label style="display:flex;align-items:center;gap:0.5rem;font-size:0.8rem;color:var(--text-secondary);cursor:pointer;">
+        <input type="checkbox" id="rememberDeviceChk" checked>
+        <span>내 아이폰/브라우저에 잠금 해제 기억하기</span>
+      </label>
+      <div id="unlockErrorMsg" class="neg" style="font-size:0.78rem;font-weight:700;" hidden></div>
+      <button type="submit" class="btn btn-primary" id="unlockSubmitBtn" style="padding:0.65rem;">
+        🔓 복호화 및 대시보드 열기
+      </button>
+    </form>
+  </section>
+
+  <!-- Top App Header (Scrolls away naturally on iPhone so content gets full screen space) -->
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="header-top-row">
+        <div class="brand-group">
+          <img src="./icon.svg" alt="" class="brand-logo" aria-hidden="true">
+          <div style="min-inline-size:0;">
+            <div style="display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap;">
+              <span class="brand-title">내 주식 포트폴리오</span>
+              <span class="env-pill" id="envModeBadge">로딩 중</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="quick-actions">
+          <button type="button" class="btn btn-icon" id="liveQuoteBtn" title="미국장 실시간 시세 및 환율 조회" aria-label="실시간 시세 조회">
+            <span aria-hidden="true">🔄</span><span class="btn-label-desktop">실시간</span>
+          </button>
+          <button type="button" class="btn btn-icon" id="privacyToggleBtn" aria-pressed="false" title="자산 금액 숨기기/보이기" aria-label="자산 금액 숨기기">
+            <span aria-hidden="true" id="privacyIcon">👁️</span><span class="btn-label-desktop" id="privacyLabel">금액</span>
+          </button>
+          <button type="button" class="btn btn-icon" id="openPrefsBtn" aria-label="화면 및 알림 기준 설정 열기" title="등락 색상·테마·알림 기준 설정">
+            <span aria-hidden="true">⚙️</span>
+          </button>
+          <button type="button" class="btn btn-icon" id="lockNowBtn" hidden title="대시보드 즉시 잠그기" aria-label="대시보드 잠금">
+            <span aria-hidden="true">🔒</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="header-sub-row">
+        <div class="brand-meta" id="headerSubMeta">데이터 준비 중...</div>
+        <div class="seg-group" role="group" aria-label="표시 통화 선택" id="currencyToggleGroup">
+          <button type="button" class="seg-btn active" data-currency="USD">USD</button>
+          <button type="button" class="seg-btn" data-currency="KRW">KRW</button>
+          <button type="button" class="seg-btn" data-currency="THB">THB</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Unified Slim Top Sticky Tab Bar (Works cleanly on both iPhone 15 Pro & MacBook — ZERO floating bottom bar) -->
+  <div class="sticky-tab-bar">
+    <div class="sticky-tab-inner" role="tablist" aria-label="대시보드 주요 화면" id="mainTablist">
+      <button type="button" role="tab" class="tab-btn" id="tab-overview" data-tab="overview" aria-selected="true" tabindex="0">
+        <span aria-hidden="true">📊</span><span>요약 홈</span>
+      </button>
+      <button type="button" role="tab" class="tab-btn" id="tab-holdings" data-tab="holdings" aria-selected="false" tabindex="-1">
+        <span aria-hidden="true">🎯</span><span>종목·타점</span>
+      </button>
+      <button type="button" role="tab" class="tab-btn" id="tab-cashflow" data-tab="cashflow" aria-selected="false" tabindex="-1">
+        <span aria-hidden="true">💰</span><span>배당·적립</span>
+      </button>
+      <button type="button" role="tab" class="tab-btn" id="tab-briefing" data-tab="briefing" aria-selected="false" tabindex="-1">
+        <span aria-hidden="true">🗞️</span><span>브리핑</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Main Content Panels -->
+  <main class="app-main" id="appMain">
+    <div class="panels-stack">
+      <!-- TAB 1: OVERVIEW (BENTO GRID) -->
+      <section role="tabpanel" id="panel-overview" aria-labelledby="tab-overview" tabindex="0">
+        <div class="panel-inner">
+          <div class="bento-grid">
+            <!-- 1. Hero Net Worth + FX Illusion Card -->
+            <article class="card col-7" id="heroWorthCard"></article>
+
+            <!-- 2. Today's Priority Action Inbox -->
+            <article class="card col-5" id="actionInboxCard"></article>
+
+            <!-- 3. Portfolio vs Benchmark Equity Curve & MDD -->
+            <article class="card col-7">
+              <div class="card-header">
+                <div>
+                  <div class="card-eyebrow">BENCHMARK EQUITY CURVE</div>
+                  <h2 class="card-title">📈 VOO · QQQM 대비 내 계좌 수익률</h2>
+                </div>
+                <div class="seg-group" id="eqRangeGroup" role="group" aria-label="수익률 비교 기간">
+                  <button type="button" class="seg-btn" data-eq-range="22">1M</button>
+                  <button type="button" class="seg-btn active" data-eq-range="65">3M</button>
+                  <button type="button" class="seg-btn" data-eq-range="130">6M</button>
+                  <button type="button" class="seg-btn" data-eq-range="252">1Y</button>
+                </div>
+              </div>
+              <div class="chart-stage">
+                <div class="chart-tooltip" id="eqChartTooltip">터치하거나 마우스를 올리면 날짜별 비교 수익률이 표시됩니다.</div>
+                <div id="eqChartSvgWrap"></div>
+              </div>
+              <div id="mddGaugeWrap"></div>
+            </article>
+
+            <!-- 4. Allocation Donut & Daily Heatmap -->
+            <article class="card col-5">
+              <div class="card-header">
+                <div>
+                  <div class="card-eyebrow">ALLOCATION &amp; DAILY HEATMAP</div>
+                  <h2 class="card-title">🧩 자산배분 비중 &amp; 종목 등락</h2>
+                </div>
+              </div>
+              <div id="allocDonutWrap"></div>
+              <div style="border-block-start:1px solid var(--border-color);padding-block-start:0.75rem;">
+                <div style="font-size:0.74rem;font-weight:700;color:var(--text-secondary);margin-block-end:0.45rem;">
+                  종목을 탭하면 상세 차트와 주문 타점으로 이동합니다
+                </div>
+                <div class="heatmap-grid" id="heatmapGrid"></div>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: HOLDINGS & TARGETS -->
+      <section role="tabpanel" id="panel-holdings" aria-labelledby="tab-holdings" hidden="until-found">
+        <div class="panel-inner">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-eyebrow">HOLDINGS &amp; ENTRY/GUARD LEVELS</div>
+                <h2 class="card-title">🎯 보유 · 관심종목 타점 비교</h2>
+              </div>
+              <div style="display:flex;flex-wrap:wrap;gap:0.4rem;align-items:center;">
+                <div class="seg-group" id="holdingRoleFilter" role="group" aria-label="종목 역할 필터">
+                  <button type="button" class="seg-btn active" data-role="ALL">전체</button>
+                  <button type="button" class="seg-btn" data-role="CORE">코어</button>
+                  <button type="button" class="seg-btn" data-role="SATELLITE">성장주</button>
+                  <button type="button" class="seg-btn" data-role="WATCHLIST">관심</button>
+                </div>
+                <button type="button" class="btn btn-sm btn-primary" id="quickOpenTradeBtn" hidden>
+                  + 체결 추가
+                </button>
+              </div>
+            </div>
+
+            <div class="holdings-split">
+              <!-- Left / Top: Mobile-Optimized Cards on iPhone, Table on Desktop -->
+              <div>
+                <div class="mobile-holdings-cards" id="mobileHoldingsCards"></div>
+                <div tabindex="0" role="region" aria-labelledby="holdingsTableCaption" class="table-wrapper desktop-holdings-table">
+                  <table class="holdings-table">
+                    <caption id="holdingsTableCaption">보유 및 관심 주식 비교 테이블</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">종목</th>
+                        <th scope="col">현재가 (1일)</th>
+                        <th scope="col">평단 · 총손익</th>
+                        <th scope="col">비중</th>
+                        <th scope="col">52주 타점 위치</th>
+                        <th scope="col">운용 상태</th>
+                      </tr>
+                    </thead>
+                    <tbody id="holdingsTableBody"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <!-- Right / Bottom: Interactive Detail Inspector with 1-Tap Ticker Switcher -->
+              <div class="card detail-sticky" id="holdingDetailWrapper" style="background:var(--bg-elevated);">
+                <div class="ticker-pill-strip" id="quickTickerStrip" aria-label="종목 빠른 전환"></div>
+                <div id="holdingDetailPanel" style="display:flex;flex-direction:column;gap:0.75rem;"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Collapsible Biotech Catalyst Watchlist -->
+          <details class="accordion" id="biotechAccordion">
+            <summary>
+              <span>🧬 바이오테크 임상 관심종목 (<span id="biotechCountLabel">0</span>종목)</span>
+              <span class="badge">펼치기 ▾</span>
+            </summary>
+            <div id="biotechListWrap" style="margin-block-start:0.85rem;"></div>
+          </details>
+        </div>
+      </section>
+
+      <!-- TAB 3: DIVIDENDS & DCA -->
+      <section role="tabpanel" id="panel-cashflow" aria-labelledby="tab-cashflow" hidden="until-found">
+        <div class="panel-inner">
+          <div class="bento-grid">
+            <article class="card col-12" id="dividendSummaryCard"></article>
+            <article class="card col-7" id="dividendCalendarCard"></article>
+            <article class="card col-5" id="dcaTrackerCard"></article>
+            <article class="card col-12" id="cashBucketsCard"></article>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: BRIEFING & ADMIN -->
+      <section role="tabpanel" id="panel-briefing" aria-labelledby="tab-briefing" hidden="until-found">
+        <div class="panel-inner">
+          <article class="card" id="adminConsoleCard"></article>
+
+          <div class="bento-grid">
+            <article class="card col-7">
+              <div class="card-header">
+                <div>
+                  <div class="card-eyebrow">MACRO &amp; FX INTELLIGENCE</div>
+                  <h2 class="card-title">🌎 거시 시황 · 금리 · 환율 뉴스</h2>
+                </div>
+              </div>
+              <div id="macroNewsList" style="display:flex;flex-direction:column;gap:0.7rem;"></div>
+            </article>
+
+            <article class="card col-5">
+              <div class="card-header">
+                <div>
+                  <div class="card-eyebrow">UPCOMING CATALYSTS</div>
+                  <h2 class="card-title">📅 실적 · 배당 D-Day 캘린더</h2>
+                </div>
+              </div>
+              <div id="catalystCalendarList" style="display:flex;flex-direction:column;gap:0.65rem;"></div>
+            </article>
+          </div>
+
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-eyebrow">06:20 TELEGRAM PORTRAIT DECK (9:16)</div>
+                <h2 class="card-title">📱 모닝 텔레그램 7장 세로 카드뉴스</h2>
+              </div>
+              <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm" id="copyBriefingMdBtn">✈️ 요약 복사</button>
+                <button type="button" class="btn btn-sm" id="downloadAllCardsBtn">🖼️ 7장 저장</button>
+              </div>
+            </div>
+            <div id="cardsDeckGallery" class="cards-gallery"></div>
+          </article>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Preferences & Smart Alert Thresholds Dialog -->
+  <dialog id="prefsDialog" closedby="any" aria-labelledby="prefsDialogTitle">
+    <form method="dialog" class="dialog-body" id="prefsForm">
+      <div class="dialog-head">
+        <div>
+          <div class="card-eyebrow">DISPLAY &amp; ALERT RULES</div>
+          <h2 id="prefsDialogTitle" style="font-size:1.05rem;font-weight:800;">화면 표시 및 알림 기준 설정</h2>
+        </div>
+        <button type="button" class="btn btn-sm" id="closePrefsBtn">닫기 ✕</button>
+      </div>
+
+      <div class="form-grid">
+        <div class="field">
+          <label>화면 밝기 테마</label>
+          <button type="button" class="btn" id="themeToggleBtn">🌓 다크 / 라이트 전환</button>
+        </div>
+        <div class="field">
+          <label>수익 / 손실 등락 색상 기준</label>
+          <select id="colorConventionSelect">
+            <option value="us">미국식 (초록 상승 / 빨강 하락)</option>
+            <option value="kr">한국 삼성증권식 (빨강 상승 / 파랑 하락)</option>
+          </select>
+        </div>
+      </div>
+
+      <div>
+        <div style="font-size:0.83rem;font-weight:800;margin-block-end:0.45rem;">📏 손절 방어선 · RSI 매수 관심 기준</div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="prefCostWarn">개별주 손절 주의선 (%)</label>
+            <input type="number" step="0.5" id="prefCostWarn" value="-12">
+          </div>
+          <div class="field">
+            <label for="prefCostStop">개별주 손절 검토선 (%)</label>
+            <input type="number" step="0.5" id="prefCostStop" value="-15">
+          </div>
+          <div class="field">
+            <label for="prefRsiBuy">Core ETF 매수 관심 RSI</label>
+            <input type="number" step="1" id="prefRsiBuy" value="40">
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div style="font-size:0.83rem;font-weight:800;margin-block-end:0.45rem;">🔔 활성 알림 카테고리</div>
+        <div id="prefAlertCategories" style="display:flex;flex-direction:column;gap:0.45rem;"></div>
+      </div>
+
+      <div style="display:flex;justify-content:flex-end;gap:0.5rem;padding-block-start:0.5rem;border-block-start:1px solid var(--border-color);">
+        <button type="button" class="btn" id="resetPrefsBtn">기본값 복원</button>
+        <button type="submit" class="btn btn-primary">적용하기</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toastBox" role="status" aria-live="polite"></div>
+
+  <script>window.__ENCRYPTED_PWA_MODE__=true;</script>
+  <script src="./app.js"></script>
+</body>
+</html>

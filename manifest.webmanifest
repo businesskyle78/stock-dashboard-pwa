@@ -1,0 +1,19 @@
+{
+  "name": "내 주식 포트폴리오 대시보드",
+  "short_name": "주식 대시보드",
+  "description": "삼성증권 미국주식 포트폴리오 · 타점 · 세후 배당 & 적립 하이브리드 대시보드",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0b0f17",
+  "theme_color": "#0b0f17",
+  "lang": "ko",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
